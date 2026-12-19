@@ -89,7 +89,7 @@ function App() {
       });
       const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.error || 'I couldn’t check that answer.');
-      addMessage({ role: 'assistant', kind: data.kind || data.rating, text: data.note, knowledge: data.knowledge });
+      addMessage({ role: 'assistant', kind: data.kind || data.rating, text: data.note, knowledge: data.knowledge, knowledgeLabel: data.knowledgeLabel });
       setQuestion(data.nextQuestion);
       if (data.nextQuestion) addMessage({ role: 'assistant', text: data.nextQuestion.prompt, question: true });
       else addMessage({ role: 'assistant', kind: 'complete', text: 'That’s the last one. Nice work talking through your experience.' });
@@ -142,7 +142,7 @@ function App() {
                       <div className={`feedback-card ${message.kind}`}>
                         <div className="feedback-title"><span className="feedback-icon"><Icon name={message.kind === 'correct' ? 'check' : 'spark'} size={16} /></span><strong>{message.kind === 'correct' ? 'Strong answer' : message.kind === 'partial' ? 'A useful start' : 'Room to build on this'}</strong><span className="feedback-label">{message.kind === 'correct' ? 'ON TRACK' : message.kind === 'partial' ? 'DEVELOPING' : 'REVIEW'}</span></div>
                         <p className="feedback-note">{message.text}</p>
-                        <div className="knowledge-box"><div className="knowledge-label"><Icon name="filecheck" size={14} /> FROM YOUR RESUME</div><p>{message.knowledge}</p></div>
+                        <div className="knowledge-box"><div className="knowledge-label"><Icon name="filecheck" size={14} /> {message.knowledgeLabel || 'FROM YOUR RESUME'}</div><p>{message.knowledge}</p></div>
                       </div>
                     ) : message.kind === 'clarification' ? (
                       <div className="bubble welcome-bubble">{message.text}</div>

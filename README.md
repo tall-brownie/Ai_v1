@@ -1,6 +1,6 @@
 # Recall
 
-A small React chat app with an Express API. Upload a PDF, DOCX, or TXT resume to take a conversational, resume-based practice quiz. Each topic has two turns and answer feedback grounded in the relevant resume line.
+A small React chat app with an Express API. Upload a PDF, DOCX, or TXT resume to take a conversational, resume-based mock interview. Each topic has two turns. With AI coaching on, it can create a technical question and reference answer for technologies found in the resume, including tools not listed in the local fallback.
 
 ## Run locally
 

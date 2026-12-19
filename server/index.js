@@ -87,6 +87,47 @@ function factPriority(fact) {
   return score;
 }
 
+function technicalConceptFor(fact) {
+  const value = fact.text;
+  if (/\breact(?:\.js)?\b/i.test(value)) return {
+    framework: 'React',
+    question: 'In React, if you write `const [count, setCount] = useState(0)`, what does `setCount` do, and when does the screen update?',
+    expectedKnowledge: 'useState returns the current state and a setter. Calling setCount requests a state update and React renders with the new value. The current count variable does not change inside the already-running event handler. If the next value depends on the previous one, use the updater form, such as setCount(current => current + 1).',
+    followUp: 'Where would a state update like that fit into the project you worked on, and what would the user see change?',
+  };
+  if (/\bnode(?:\.js)?\b/i.test(value)) return {
+    framework: 'Node.js',
+    question: 'Node.js is often used for servers. What does the event loop do, and why does it matter when handling many requests?',
+    expectedKnowledge: 'Node.js uses an event loop to coordinate JavaScript callbacks and asynchronous work. Non-blocking I/O lets it keep handling other work while operations such as network or file access are waiting. Long synchronous CPU work can still block the event loop.',
+    followUp: 'Where did Node.js fit into your project, and what kind of work did your server handle?',
+  };
+  if (/\bexpress(?:\.js)?\b/i.test(value)) return {
+    framework: 'Express',
+    question: 'In Express, what is middleware, and when might you use it in a request?',
+    expectedKnowledge: 'Express middleware is a function in the request-response path. It can read or change the request and response, end the response, or pass control to the next middleware with next(). It is commonly used for parsing, authentication, logging, and error handling.',
+    followUp: 'How did you organize request handling in your project, and where would middleware help?',
+  };
+  if (/\bpostgres(?:ql)?\b/i.test(value)) return {
+    framework: 'PostgreSQL',
+    question: 'What is a database index in PostgreSQL, and what trade-off comes with adding one?',
+    expectedKnowledge: 'An index helps PostgreSQL find rows without scanning the whole table, which can speed up matching reads. Indexes use storage and add work to inserts, updates, and deletes, so they should support real query patterns rather than be added everywhere.',
+    followUp: 'What kinds of queries did your project run against PostgreSQL, and how did you keep them efficient?',
+  };
+  if (/\bprisma\b/i.test(value)) return {
+    framework: 'Prisma',
+    question: 'What role does Prisma play between a Node application and its database?',
+    expectedKnowledge: 'Prisma is an ORM and database toolkit. Its schema describes data models, Prisma Client provides typed database queries, and migrations help apply schema changes to the database.',
+    followUp: 'How did your project use Prisma to read or update data?',
+  };
+  if (/\btypescript\b/i.test(value)) return {
+    framework: 'TypeScript',
+    question: 'What does TypeScript add to JavaScript, and when are its type checks useful?',
+    expectedKnowledge: 'TypeScript adds static type checking and language features on top of JavaScript. Types help catch many mistakes during development and improve editor support, then are erased when the code is compiled to JavaScript; they do not validate runtime data by themselves.',
+    followUp: 'Where did TypeScript help you make this project safer or easier to maintain?',
+  };
+  return null;
+}
+
 function keyConcepts(text) {
   const generic = /^(?:experience|responsible|responsibilities|including|various|multiple|using|worked|work|team|teams|project|projects|support|supported|helped|assist|assisted|develop|design|implement|lead|managed|delivered|created|built|application|platform|solution|system|tool|tools|company|business|successfully|effectively|various|several|multiple|new|different|key|main)$/;
   return [...new Set(terms(text).filter((word) => !generic.test(word)))].slice(0, 12);
@@ -121,28 +162,58 @@ function buildQuestions(facts) {
     sectionsSeen.set(fact.section, (sectionsSeen.get(fact.section) ?? 0) + 1);
     if (selected.length === 6) break;
   }
+  const technicalFact = ranked.find((fact) => technicalConceptFor(fact)) ?? ranked.find((fact) => fact.section === 'Skills');
+  if (technicalFact && !selected.includes(technicalFact)) {
+    if (selected.length === 6) selected.pop();
+    selected.push(technicalFact);
+  }
   return selected.map((fact, index) => ({
     id: index + 1,
-    prompt: questionFor(fact, index),
+    prompt: technicalConceptFor(fact)?.question || questionFor(fact, index),
     source: fact.text,
     section: fact.section,
     concepts: keyConcepts(fact.text),
+    technicalConcept: technicalConceptFor(fact),
   }));
 }
 
 async function generateTopicPrompts(topics) {
   const generated = await openAIResponse(
-    'You are conducting a friendly, realistic job interview. Write one spoken, open-ended interview question for each resume topic. Anchor it in the supplied fact, but do not quote the resume or say “your resume says”. Ask about the candidate’s own contribution, decisions, or impact. Keep each question short and natural; vary the wording. Do not make assumptions or invent details. Return one question for every topic ID.',
+    'You are conducting a friendly, realistic technical job interview. For each topic, inspect its resume fact. If it names a programming language, framework, tool, database, or platform, ask one fair technical concept question about something that technology is commonly used for. The question must mention the specific technology and be answerable by a working practitioner. Supply a short, accurate reference answer and one follow-up that connects the concept back to the resume project. Do not test obscure trivia. If no technology is named, ask a natural behavioral question about the candidate’s contribution or decisions and set technicalConcept to null. Never invent candidate experience. Keep every question conversational and vary them. Return one item for every topic ID.',
     { topics: topics.map(({ id, section, source }) => ({ id, section, resumeFact: source })) },
     'resume_topic_questions',
-    { type: 'object', additionalProperties: false, properties: { questions: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { id: { type: 'integer' }, prompt: { type: 'string' } }, required: ['id', 'prompt'] } } }, required: ['questions'] },
+    {
+      type: 'object', additionalProperties: false,
+      properties: { questions: { type: 'array', items: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          id: { type: 'integer' }, prompt: { type: 'string' },
+          technicalConcept: { anyOf: [
+            { type: 'object', additionalProperties: false, properties: { framework: { type: 'string' }, question: { type: 'string' }, expectedKnowledge: { type: 'string' }, followUp: { type: 'string' } }, required: ['framework', 'question', 'expectedKnowledge', 'followUp'] },
+            { type: 'null' },
+          ] },
+        },
+        required: ['id', 'prompt', 'technicalConcept'],
+      } } },
+      required: ['questions'],
+    },
   );
   if (!generated?.questions) return topics;
-  const promptById = new Map(generated.questions.map((item) => [item.id, item.prompt]));
-  return topics.map((topic) => ({ ...topic, prompt: promptById.get(topic.id) || topic.prompt }));
+  const resultById = new Map(generated.questions.map((item) => [item.id, item]));
+  return topics.map((topic) => {
+    const result = resultById.get(topic.id);
+    if (!result) return topic;
+    const technicalConcept = result.technicalConcept || topic.technicalConcept;
+    return {
+      ...topic,
+      prompt: technicalConcept?.question || result.prompt || topic.prompt,
+      technicalConcept,
+    };
+  });
 }
 
 function followUpFor(topic, answer) {
+  if (topic.technicalConcept) return topic.technicalConcept.followUp;
   const spokenAnswer = String(answer).replace(/\s+/g, ' ').trim();
   const quote = spokenAnswer.length > 105 ? `${spokenAnswer.slice(0, 102).trimEnd()}…` : spokenAnswer;
   const context = topic.section === 'Projects' ? 'this project' : topic.section === 'Experience' ? 'this role' : 'this experience';
@@ -195,7 +266,7 @@ async function openAIResponse(instructions, input, schemaName, schema) {
         instructions,
         input: JSON.stringify(input),
         text: { format: { type: 'json_schema', name: schemaName, strict: true, schema } },
-        max_output_tokens: 900,
+        max_output_tokens: 1600,
         store: false,
       }),
       signal: AbortSignal.timeout(20000),
@@ -214,7 +285,7 @@ async function openAIResponse(instructions, input, schemaName, schema) {
 async function coachAnswer(session, topic, answer, turn, currentPrompt) {
   const local = evaluateLocally(topic, answer);
   const ai = await openAIResponse(
-    'You are a skilled, friendly interviewer in a realistic mock interview. Speak naturally, as one person talking to another. First decide whether the candidate answered or is asking for clarification. If they ask a question, answer briefly and honestly, do not grade it, and rephrase the current interview question in followUp; this does not use up a turn. For an answer, judge its meaning, not exact keyword overlap. Accept reasonable paraphrases and explanations. On turn 1, briefly acknowledge one specific point from the answer, give at most one constructive suggestion if useful, then put exactly one natural follow-up about the SAME role or project in followUp. On turn 2, give concise, balanced feedback and one relevant fact or correction from the resume; do not ask another question. Do not say “That is correct” or “Not quite” mechanically. Do not invent facts about the candidate. Keep reply to 1–3 short sentences. Use only the supplied resume excerpt for claims about the candidate. Return intent as answer or clarification, and rating as correct, partial, or incorrect.',
+    'You are a skilled, friendly interviewer in a realistic mock interview. Speak naturally, as one person talking to another. First decide whether the candidate answered or is asking for clarification. If they ask a question, answer briefly and honestly, do not grade it, and rephrase the current interview question in followUp; this does not use up a turn. For an answer, judge its meaning, not exact keyword overlap. Accept reasonable paraphrases and explanations. If technicalConcept is provided, use its expectedKnowledge to assess turn 1; assess turn 2 on how the candidate would apply the concept to the resume project. On turn 1, briefly acknowledge one specific point from the answer, give at most one constructive suggestion if useful, then put exactly one natural follow-up about the SAME role or project in followUp. On turn 2, give concise, balanced feedback and one relevant fact or correction from the resume or technicalConcept; do not ask another question. Do not say “That is correct” or “Not quite” mechanically. Do not invent facts about the candidate. Keep reply to 1–3 short sentences. Use only the supplied resume excerpt for claims about the candidate. Return intent as answer or clarification, and rating as correct, partial, or incorrect.',
     { topic, turn, question: currentPrompt || (turn === 1 ? topic.prompt : session.topicFollowUp || followUpFor(topic, session.topicAnswers?.[0] ?? '')), learnerAnswer: answer, previousAnswer: session.topicAnswers?.[0] ?? null, recentConversation: session.conversationHistory ?? [] },
     'answer_feedback',
     { type: 'object', additionalProperties: false, properties: { intent: { type: 'string', enum: ['answer', 'clarification'] }, rating: { type: 'string', enum: ['correct', 'partial', 'incorrect'] }, reply: { type: 'string' }, followUp: { type: 'string' } }, required: ['intent', 'rating', 'reply', 'followUp'] },
@@ -294,7 +365,8 @@ app.post('/api/answer', asyncRoute(async (req, res) => {
   res.json({
     kind: evaluation.intent === 'clarification' ? 'clarification' : evaluation.rating,
     rating: evaluation.rating,
-    knowledge: topic.source,
+    knowledge: turn === 1 && topic.technicalConcept ? topic.technicalConcept.expectedKnowledge : topic.source,
+    knowledgeLabel: turn === 1 && topic.technicalConcept ? 'TECHNICAL CONCEPT' : 'FROM YOUR RESUME',
     nextQuestion,
     finished: !nextQuestion,
     note: evaluation.note,
